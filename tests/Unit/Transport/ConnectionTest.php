@@ -54,6 +54,7 @@ use function gmdate;
 use function hrtime;
 use function is_array;
 use function iterator_to_array;
+use function microtime;
 use function restore_error_handler;
 use function set_error_handler;
 use function stream_get_contents;
@@ -1320,6 +1321,20 @@ class ConnectionTest extends TestCase
                     new AMQPTable([]),
                 ],
             ));
+
+        $connection->setup();
+    }
+
+    public function testSetupWithNativeDelayDoesNotDeclareTheDelayExchange(): void
+    {
+        [$connection, $amqpChannel] = $this->createConnectionWithChannelMock(new ConnectionConfig(
+            exchange: new ExchangeConfig(name: 'exchange_name'),
+            delay: new DelayConfig(native: true),
+        ));
+
+        $amqpChannel->expects(self::once())
+            ->method('exchange_declare')
+            ->with('exchange_name');
 
         $connection->setup();
     }
@@ -3586,6 +3601,83 @@ class ConnectionTest extends TestCase
             );
 
         $connection->publish(body: 'delayed message', delayInMs: 5000, amqpStamp: $stamp);
+    }
+
+    /** @return iterable<string, array{bool, string}> */
+    public static function provideNativeDelayedPublishModes(): iterable
+    {
+        yield 'initial delivery' => [false, 'exchange_name'];
+        yield 'retry delivery' => [true, ''];
+    }
+
+    #[DataProvider('provideNativeDelayedPublishModes')]
+    public function testNativeDelayedPublishSetsDeliveryTimeWithoutDelayTopology(bool $retry, string $expectedExchange): void
+    {
+        [$connection, $amqpChannel] = $this->createConnectionWithChannelMock(new ConnectionConfig(
+            autoSetup: false,
+            confirmEnabled: false,
+            exchange: new ExchangeConfig(name: 'exchange_name'),
+            delay: new DelayConfig(native: true),
+        ));
+
+        // A retried message still carries the delivery time of its previous attempt.
+        $stamp = $this->createStub(AmqpStamp::class);
+        $stamp->method('getRoutingKey')->willReturn('orders');
+        $stamp->method('isRetryAttempt')->willReturn($retry);
+        $stamp->method('getAttributes')->willReturn(['headers' => ['x-opt-delivery-time' => 1, 'other' => 'kept']]);
+
+        $amqpChannel->expects(self::never())->method('exchange_declare');
+        $amqpChannel->expects(self::never())->method('queue_declare');
+        $amqpChannel->expects(self::never())->method('queue_bind');
+
+        $earliest = (int) (microtime(true) * 1000) + 5000;
+
+        $amqpChannel->expects(self::once())
+            ->method('basic_publish')
+            ->with(
+                self::callback(static function (AMQPMessage $message) use ($earliest): bool {
+                    $headers = $message->get('application_headers');
+                    self::assertInstanceOf(AMQPTable::class, $headers);
+                    $headers = $headers->getNativeData();
+
+                    self::assertSame('kept', $headers['other']);
+                    self::assertIsInt($headers['x-opt-delivery-time']);
+                    self::assertGreaterThanOrEqual($earliest, $headers['x-opt-delivery-time']);
+                    self::assertLessThan($earliest + 5000, $headers['x-opt-delivery-time']);
+
+                    return true;
+                }),
+                $expectedExchange,
+                'orders',
+            );
+
+        $connection->publish(body: 'delayed message', delayInMs: 5000, amqpStamp: $stamp);
+    }
+
+    public function testNativeDelayDoesNotAffectImmediatePublish(): void
+    {
+        [$connection, $amqpChannel] = $this->createConnectionWithChannelMock(new ConnectionConfig(
+            autoSetup: false,
+            confirmEnabled: false,
+            exchange: new ExchangeConfig(name: 'exchange_name'),
+            delay: new DelayConfig(native: true),
+        ));
+
+        $amqpChannel->expects(self::once())
+            ->method('basic_publish')
+            ->with(
+                self::callback(static function (AMQPMessage $message): bool {
+                    $headers = $message->get('application_headers');
+                    self::assertInstanceOf(AMQPTable::class, $headers);
+                    self::assertArrayNotHasKey('x-opt-delivery-time', $headers->getNativeData());
+
+                    return true;
+                }),
+                'exchange_name',
+                '',
+            );
+
+        $connection->publish(body: 'test body');
     }
 
     public function testDelayedPublishSetsUpDelayExchangeOnce(): void

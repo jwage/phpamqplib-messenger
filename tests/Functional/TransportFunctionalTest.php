@@ -36,7 +36,9 @@ use Traversable;
 use function assert;
 use function count;
 use function iterator_to_array;
+use function microtime;
 use function sprintf;
+use function version_compare;
 
 class TransportFunctionalTest extends KernelTestCase
 {
@@ -848,6 +850,41 @@ class TransportFunctionalTest extends KernelTestCase
         self::assertSame('expired', $amqpEnvelope->getHeader('x-first-death-reason'));
     }
 
+    public function testNativeDelayedMessagesAndRetries(): void
+    {
+        $transport = static::getContainer()->get('messenger.transport.with_native_delay');
+        assert($transport instanceof AmqpTransport);
+
+        $connection = $transport->getConnection();
+
+        try {
+            $this->skipUnlessBrokerSupportsNativeDelay($connection);
+
+            $transport->setup();
+            $this->drainTransport($transport);
+
+            $sentAt = microtime(true);
+            $transport->send(Envelope::wrap(new ConfirmMessage(2201))->with(new DelayStamp(1000)));
+
+            $received = $this->getEnvelopes($transport, 1);
+
+            self::assertGreaterThanOrEqual(1.0, microtime(true) - $sentAt);
+            self::assertSame(2201, $this->messageCount($received[0]));
+            self::assertNull($this->receivedEnvelope($received[0])->getHeader('x-first-death-queue'));
+
+            $retriedAt = microtime(true);
+            $transport->send($received[0]->with(new RedeliveryStamp(1), new DelayStamp(1000)));
+
+            $retried = $this->getEnvelopes($transport, 1);
+
+            self::assertGreaterThanOrEqual(1.0, microtime(true) - $retriedAt);
+            self::assertSame(2201, $this->messageCount($retried[0]));
+            self::assertNull($this->receivedEnvelope($retried[0])->getHeader('x-first-death-queue'));
+        } finally {
+            $connection->close();
+        }
+    }
+
     public function testNoAckAckDoesNotRaiseUnknownDeliveryTag(): void
     {
         $this->noAckTransport->send(Envelope::wrap(new ConfirmMessage(2101)));
@@ -1084,6 +1121,20 @@ class TransportFunctionalTest extends KernelTestCase
             if (! $drainedAny) {
                 return;
             }
+        }
+    }
+
+    private function skipUnlessBrokerSupportsNativeDelay(Connection $connection): void
+    {
+        $amqpConnection = $connection->channel()->getConnection();
+        self::assertInstanceOf(AbstractConnection::class, $amqpConnection);
+
+        /** @var array{version: array{0: string, 1: string}} $serverProperties */
+        $serverProperties = $amqpConnection->getServerProperties();
+        $version          = $serverProperties['version'][1];
+
+        if (version_compare($version, '4.4.0', '<')) {
+            self::markTestSkipped(sprintf('Native delayed messages require RabbitMQ 4.4+, got %s.', $version));
         }
     }
 

@@ -114,6 +114,7 @@ class DsnParser
          *         durable?: bool,
          *         auto_delete?: bool,
          *         daily_delay_queues?: bool,
+         *         native?: bool,
          *     },
          *     queues?: array<string, array{
          *         passive?: bool,

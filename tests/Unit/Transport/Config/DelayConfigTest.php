@@ -21,6 +21,7 @@ class DelayConfigTest extends TestCase
         self::assertSame('delay_%exchange_name%_%routing_key%_%delay%', $delayConfig->queueNamePattern);
         self::assertFalse($delayConfig->durable);
         self::assertTrue($delayConfig->autoDelete);
+        self::assertFalse($delayConfig->native);
     }
 
     public function testCustomQueueNamePatternIsNotReplacedByTheDefault(): void
@@ -39,6 +40,7 @@ class DelayConfigTest extends TestCase
         self::assertSame('delay_%exchange_name%_%routing_key%_%delay%', $delayConfig->queueNamePattern);
         self::assertFalse($delayConfig->durable);
         self::assertTrue($delayConfig->autoDelete);
+        self::assertFalse($delayConfig->native);
     }
 
     public function testFromArray(): void
@@ -58,6 +60,7 @@ class DelayConfigTest extends TestCase
             'auto_delete' => false,
             'daily_delay_queues' => true,
             'arguments' => ['arg3' => 'val3', 'arg4' => 'val4'],
+            'native' => true,
         ]);
 
         self::assertSame('exchange_name', $delayConfig->exchange->name);
@@ -72,6 +75,7 @@ class DelayConfigTest extends TestCase
         self::assertFalse($delayConfig->autoDelete);
         self::assertTrue($delayConfig->dailyDelayQueues);
         self::assertSame(['arg3' => 'val3', 'arg4' => 'val4'], $delayConfig->arguments);
+        self::assertTrue($delayConfig->native);
     }
 
     public function testFromArrayWithInvalidDurableType(): void
@@ -85,7 +89,7 @@ class DelayConfigTest extends TestCase
     public function testFromArrayWithInvalidOptions(): void
     {
         self::expectException(InvalidArgumentException::class);
-        self::expectExceptionMessage('Invalid delay option(s) "invalid" passed to the AMQP Messenger transport - known options: "exchange", "enabled", "auto_setup", "queue_name_pattern", "durable", "auto_delete", "daily_delay_queues", "arguments".');
+        self::expectExceptionMessage('Invalid delay option(s) "invalid" passed to the AMQP Messenger transport - known options: "exchange", "enabled", "auto_setup", "queue_name_pattern", "durable", "auto_delete", "daily_delay_queues", "arguments", "native".');
 
         DelayConfig::fromArray(['invalid' => true]);
     }

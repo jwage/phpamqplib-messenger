@@ -135,6 +135,19 @@ class TestKernel extends Kernel implements CompilerPassInterface
                                 ],
                             ],
                         ],
+                        'with_native_delay' => [
+                            'dsn' => '%env(MESSENGER_TRANSPORT_PHPAMQPLIB_DSN)%',
+                            'options' => [
+                                'wait_timeout' => 0.10, // lower wait_timeout for tests
+                                'exchange' => ['name' => 'test_native_delay_exchange'],
+                                'queues' => [
+                                    'test_native_delay_queue' => [
+                                        'arguments' => ['x-queue-type' => 'quorum'],
+                                    ],
+                                ],
+                                'delay' => ['native' => true],
+                            ],
+                        ],
                     ],
                     'routing' => [
                         ConfirmMessage::class => 'with_confirms',
