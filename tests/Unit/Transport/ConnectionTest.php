@@ -3641,6 +3641,7 @@ class ConnectionTest extends TestCase
                     $headers = $headers->getNativeData();
 
                     self::assertSame('kept', $headers['other']);
+                    self::assertIsInt($headers['x-opt-delivery-time']);
                     self::assertGreaterThanOrEqual($earliest, $headers['x-opt-delivery-time']);
                     self::assertLessThan($earliest + 5000, $headers['x-opt-delivery-time']);
 
