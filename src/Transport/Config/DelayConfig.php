@@ -18,6 +18,7 @@ readonly class DelayConfig
         'auto_delete',
         'daily_delay_queues',
         'arguments',
+        'native',
     ];
 
     public ExchangeConfig $exchange;
@@ -42,6 +43,12 @@ readonly class DelayConfig
      */
     public array $arguments;
 
+    /**
+     * Delay messages with the `x-opt-delivery-time` header, supported by quorum queues
+     * since RabbitMQ 4.4, instead of delay/retry queues.
+     */
+    public bool $native;
+
     /** @param array<string, mixed> $arguments */
     public function __construct(
         ExchangeConfig|null $exchange = null,
@@ -52,6 +59,7 @@ readonly class DelayConfig
         bool|null $autoDelete = null,
         bool|null $dailyDelayQueues = null,
         array|null $arguments = [],
+        bool|null $native = null,
     ) {
         $this->exchange = $exchange ?? new ExchangeConfig(
             name: 'delays',
@@ -65,6 +73,7 @@ readonly class DelayConfig
         $this->autoDelete       = $autoDelete ?? true;
         $this->dailyDelayQueues = $dailyDelayQueues ?? false;
         $this->arguments        = $arguments ?? [];
+        $this->native           = $native ?? false;
     }
 
     /**
@@ -85,6 +94,7 @@ readonly class DelayConfig
      *     auto_delete?: bool|mixed,
      *     daily_delay_queues?: bool|mixed,
      *     arguments?: array<string, mixed>,
+     *     native?: bool|mixed,
      * } $delayConfig
      *
      * @throws InvalidArgumentException
@@ -102,6 +112,7 @@ readonly class DelayConfig
             autoDelete: ConfigHelper::getBool($delayConfig, 'auto_delete'),
             dailyDelayQueues: ConfigHelper::getBool($delayConfig, 'daily_delay_queues'),
             arguments: ConfigHelper::getArray($delayConfig, 'arguments'),
+            native: ConfigHelper::getBool($delayConfig, 'native'),
         );
     }
 

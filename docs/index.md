@@ -264,6 +264,10 @@ framework:
                         # same name still exists makes RabbitMQ reject the redeclare (PRECONDITION_FAILED)
                         # until the old queue expires.
                         arguments: []
+                        # Delay messages natively instead of using a delay exchange and
+                        # delay/retry queues. Requires RabbitMQ 4.4+ and quorum queues. See
+                        # "Native Delayed Messages" below. Defaults to false.
+                        native: false
 ```
 
 Any option can be specified in the DSN as an alternative to defining it in the `messenger.yaml` file:
@@ -334,6 +338,32 @@ Messenger `retry_strategy` still works: it republishes a new envelope, then acks
 Retries are enabled by default (`retries_enabled: true`) with 3 retries and a jittered wait of up to 1000ms between attempts. Disable them only if you cannot make handlers idempotent and accept that a connection failure during publish may lose the message. Raise `retries` or `retry_wait_time` when a longer recovery window is required.
 
 Publisher confirms and transactions are mutually exclusive. If both are disabled, a successful socket write cannot prove durable broker acceptance. End-to-end durability also depends on keeping messages persistent, topology durable, and RabbitMQ configured for the durability guarantees your application requires.
+
+## Native Delayed Messages
+
+By default, a `DelayStamp` or a Messenger retry publishes the message to a temporary delay queue, which dead-letters it back once the delay is over. Set `delay.native: true` to use the [delayed messages](https://www.rabbitmq.com/docs/quorum-queues#delayed-messages) of quorum queues instead:
+
+```yaml
+framework:
+    messenger:
+        transports:
+            orders:
+                dsn: '%env(MESSENGER_TRANSPORT_DSN)%'
+                options:
+                    queues:
+                        orders:
+                            arguments:
+                                x-queue-type: quorum
+                    delay:
+                        native: true
+```
+
+The message goes straight to its destination queue with an `x-opt-delivery-time` header, and the broker holds it back until then. No delay exchange or delay queues are declared, and the other `delay` options are ignored. Delayed messages are replicated like any other message in the quorum queue.
+
+- This requires RabbitMQ 4.4+, and every destination queue must be a quorum queue. **Older brokers and other queue types ignore the header and deliver the message immediately.**
+- The delivery time is computed from the publisher's clock, so keep the clocks of publishers and brokers in sync.
+- Delayed messages count toward the length of the destination queue.
+- Messages already waiting in delay queues when you enable this option are still delivered.
 
 ## Batch Dispatching
 

@@ -278,6 +278,7 @@ readonly class ConnectionConfig
      *         durable?: bool|mixed,
      *         auto_delete?: bool|mixed,
      *         daily_delay_queues?: bool|mixed,
+     *         native?: bool|mixed,
      *     },
      *     queues?: array<int|string, array{
      *         name?: string,

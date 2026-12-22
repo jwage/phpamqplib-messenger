@@ -37,6 +37,7 @@ use function count;
 use function is_int;
 use function is_object;
 use function is_resource;
+use function microtime;
 use function min;
 use function property_exists;
 
@@ -200,7 +201,7 @@ class Connection
     {
         $this->setupExchangeAndQueues();
 
-        if ($this->connectionConfig->delay->enabled) {
+        if ($this->connectionConfig->delay->enabled && ! $this->connectionConfig->delay->native) {
             try {
                 $this->setupDelayExchange();
             } catch (AMQPExceptionInterface $e) {
@@ -602,12 +603,23 @@ class Connection
 
         $attributes = $amqpStamp?->getAttributes() ?? [];
 
+        $isDelayed       = $delayInMs > 0;
+        $isNativeDelayed = $isDelayed && $this->connectionConfig->delay->native;
+        $routingKey      = $this->getRoutingKeyForMessage($amqpStamp);
+
+        if ($isNativeDelayed) {
+            $headers['x-opt-delivery-time'] = (int) (microtime(true) * 1000) + $delayInMs;
+        }
+
         $amqpEnvelope = $this->createAMQPEnvelope($body, $attributes, $headers);
 
-        $isDelayed  = $delayInMs > 0;
-        $routingKey = $this->getRoutingKeyForMessage($amqpStamp);
-
-        if ($isDelayed) {
+        if ($isNativeDelayed) {
+            $publishRoutingKey = $routingKey;
+            // A retry must only reach the queue it was consumed from. Its routing key is
+            // that queue's name, which the default exchange routes to directly.
+            $exchangeName = $isRetryAttempt ? '' : $this->connectionConfig->exchange->name;
+        } elseif ($isDelayed) {
+            $exchangeName      = $this->connectionConfig->delay->exchange->name;
             $publishRoutingKey = $this->connectionConfig->getDelayQueueName(
                 $delayInMs,
                 $routingKey,
@@ -622,12 +634,9 @@ class Connection
                 );
             }
         } else {
+            $exchangeName      = $this->connectionConfig->exchange->name;
             $publishRoutingKey = $routingKey;
         }
-
-        $exchangeName = $isDelayed
-            ? $this->connectionConfig->delay->exchange->name
-            : $this->connectionConfig->exchange->name;
 
         /**
          * The original message may have been published in a batch and a retry will still have a
